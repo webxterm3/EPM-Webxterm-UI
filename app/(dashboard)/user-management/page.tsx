@@ -1238,6 +1238,7 @@ export default function UserManagementPage() {
                     <SelectValue placeholder="Select portal role" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value="viewer">Viewer (read only)</SelectItem>
                     <SelectItem value="user">User</SelectItem>
                     <SelectItem value="company_admin">Company Admin</SelectItem>
                     {isSuperAdmin && <SelectItem value="super_admin">Super Admin</SelectItem>}
@@ -1282,6 +1283,7 @@ export default function UserManagementPage() {
                   <SelectItem value="super_admin">Super Admin</SelectItem>
                   <SelectItem value="company_admin">Company Admin</SelectItem>
                   <SelectItem value="user">User</SelectItem>
+                  <SelectItem value="viewer">Viewer (read only)</SelectItem>
                 </SelectContent>
               </Select>
             </div>

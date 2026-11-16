@@ -284,12 +284,19 @@ export default function EntraSyncSettings({ token }: Props) {
                 value={settings.default_role}
                 onChange={v => update({ default_role: v })}
               >
+                <option value="viewer">Viewer (read only)</option>
                 <option value="user">User</option>
                 <option value="company_admin">Company admin</option>
               </SelectInput>
               <p className="text-xs text-muted-foreground">
                 Applied when an account is created. Promoting someone here afterwards is never
                 undone by a later sync.
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Viewer is the default, and the reason is the size of a directory: a sync brings
+                in everybody, including people who will never use this product. Arriving able to
+                see and not to act makes reviewing that list something you do when you get to
+                it, rather than something that has to happen before the next sync runs.
               </p>
             </div>
 

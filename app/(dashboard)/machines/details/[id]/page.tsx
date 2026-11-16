@@ -102,6 +102,8 @@ import EnforcementActivity from '@/components/EnforcementActivity';
 import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCanEdit } from '@/hooks/use-can-edit';
+import { ViewerNotice } from '@/components/ViewerNotice';
 import { useBranding } from '@/contexts/BrandingContext';
 import { machinesAPI, Machine, LogEntry, Session, SessionRecording, AccessEvent } from '@/lib/machines-api';
 import { settingsAPI } from '@/lib/settings-api';
@@ -231,6 +233,7 @@ export default function MachineDetails() {
   const params = useParams();
   const machineId = params.id as string;
   const { token, user } = useAuth();
+  const canEdit = useCanEdit();
   const { branding } = useBranding();
   const { toast } = useToast();
   const { theme } = useTheme();
@@ -1141,14 +1144,26 @@ export default function MachineDetails() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <div className="mb-4">
+          <ViewerNotice what="this machine" />
+        </div>
+
         <TabsList className="mb-6">
           <TabsTrigger value="overview" className="gap-2">
             <Monitor className="w-4 h-4" />
             Overview
           </TabsTrigger>
           {/* Windows and macOS get the same thing: the user's live desktop.
-              Terminal is for machines with no desktop to take over. */}
-          {isDesktopOS(machine.os) ? (
+              Terminal is for machines with no desktop to take over.
+
+              Both are hidden from a Viewer, and this is the one place where
+              hiding matters most: a terminal and a session takeover are the
+              two most consequential things in this product, and they are
+              reached with a GET because that is how a WebSocket opens. The
+              gateway refuses them regardless — see readonly.go — but a tab
+              that opens onto a connection error is a worse answer than no
+              tab. */}
+          {!canEdit ? null : isDesktopOS(machine.os) ? (
             <TabsTrigger value="remote-control" className="gap-2">
               <MonitorSmartphone className="w-4 h-4" />
               Remote Control

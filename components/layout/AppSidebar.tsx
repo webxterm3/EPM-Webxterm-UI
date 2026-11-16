@@ -109,7 +109,14 @@ const navSections: NavSection[] = [
     items: [
       { title: 'Audit & Reporting', href: '/audit-logs', icon: ClipboardList, roles: ['super_admin', 'company_admin'] },
       { title: 'Metrics', href: '/metrics', icon: BarChart2, roles: ['super_admin'] },
-      { title: 'License', href: '/license', icon: KeyRound },
+      // Super admin only. The page shows the organisation's entitlement:
+      // which plan, how many seats, when it expires. That is commercial
+      // information about the customer, and it is not an ordinary user's to
+      // read. It had no roles key at all, so everybody saw it.
+      //
+      // Hiding the link is not the whole of it: /license can still be typed,
+      // so the page refuses by itself as well.
+      { title: 'License', href: '/license', icon: KeyRound, roles: ['super_admin'] },
       { title: 'Settings', href: '/settings', icon: SlidersHorizontal, roles: ['super_admin', 'company_admin'] },
     ],
   },

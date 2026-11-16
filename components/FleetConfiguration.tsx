@@ -15,6 +15,7 @@ import {
   FleetConfig,
   FleetUpgradeResult,
   DefaultUserSweep,
+  listOf,
 } from '@/lib/fleet-config-api';
 
 /** Organisation-wide configuration, for a super administrator.
@@ -161,15 +162,16 @@ function UpgradeAllAgents() {
                 there is simply no package published for that platform, and
                 an operator reading "failed" would go looking for a fault
                 that is not there. */}
-            {result.no_package.length > 0 && (
+            {listOf(result.no_package).length > 0 && (
               <p className="text-xs text-muted-foreground">
-                No package is published for {result.no_package.length} machine
-                {result.no_package.length === 1 ? '' : 's'}: {result.no_package.join(', ')}
+                No package is published for {listOf(result.no_package).length} machine
+                {listOf(result.no_package).length === 1 ? '' : 's'}:{' '}
+                {listOf(result.no_package).join(', ')}
               </p>
             )}
-            {result.failed.length > 0 && (
+            {listOf(result.failed).length > 0 && (
               <p className="text-xs text-destructive">
-                Could not reach: {result.failed.join(', ')}
+                Could not reach: {listOf(result.failed).join(', ')}
               </p>
             )}
           </div>
@@ -419,8 +421,10 @@ function DefaultAccount({
               )}
               <span className="text-muted-foreground">of {sweep.total} total</span>
             </div>
-            {sweep.failed.length > 0 && (
-              <p className="text-xs text-destructive">Could not reach: {sweep.failed.join(', ')}</p>
+            {listOf(sweep.failed).length > 0 && (
+              <p className="text-xs text-destructive">
+                Could not reach: {listOf(sweep.failed).join(', ')}
+              </p>
             )}
             <p className="text-xs text-muted-foreground">
               Each machine reports back what it did. A machine that already has an account with this

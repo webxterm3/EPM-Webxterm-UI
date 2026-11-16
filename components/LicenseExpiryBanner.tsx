@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, ShieldOff, X } from 'lucide-react';
 import { useLicense } from '@/contexts/LicenseContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
 
@@ -15,6 +16,7 @@ const DISMISS_KEY = 'epm-license-banner-dismissed';
 // Dismissed state is stored per-day in localStorage so it re-shows daily.
 export function LicenseExpiryBanner() {
   const { license } = useLicense();
+  const { user } = useAuth();
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
@@ -54,6 +56,7 @@ export function LicenseExpiryBanner() {
     : 'bg-yellow-500/10 border-yellow-500/30 text-yellow-700 dark:text-yellow-300';
 
   const Icon = isLocked ? ShieldOff : AlertTriangle;
+  const isSuperAdmin = user?.role === 'super_admin';
 
   const message = isLocked
     ? 'Your WebXterm EPM license has expired and the grace period is exhausted. API access is blocked. Contact your administrator immediately.'
@@ -66,10 +69,21 @@ export function LicenseExpiryBanner() {
       <div className="flex items-start gap-3 max-w-5xl mx-auto">
         <Icon className="size-4 shrink-0 mt-0.5" />
         <p className="flex-1 text-sm">
-          {message}{' '}
-          <Link href="/license" className="font-semibold underline underline-offset-2 hover:opacity-75">
-            View license details →
-          </Link>
+          {message}
+          {/* Only for the people who can open it. The licence page is super
+              admin only — it shows the organisation's plan, seats and expiry —
+              so offering everybody a link to it would send most of this
+              banner's readers to a refusal. The warning itself stays for
+              everyone, because knowing the service is about to lock is not
+              the same as being entitled to the commercial detail. */}
+          {isSuperAdmin && (
+            <>
+              {' '}
+              <Link href="/license" className="font-semibold underline underline-offset-2 hover:opacity-75">
+                View license details →
+              </Link>
+            </>
+          )}
         </p>
         {!isLocked && (
           <button
