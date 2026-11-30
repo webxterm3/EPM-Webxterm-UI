@@ -8,7 +8,21 @@ export interface User {
   last_name: string;
   tenant_id: string;
   tenant_name: string;
-  role: string; // super_admin, company_admin, user
+  role: string;
+
+  /** What this person may do, resolved by the SERVER and sent on
+   *  /api/users/me. A level per feature; a feature that is absent is one they
+   *  do not have.
+   *
+   *  Optional because a session established before this existed, or restored
+   *  from localStorage, has no set — and the right behaviour then is "can
+   *  nothing", which is what an empty set gives. */
+  permissions?: Record<string, string>;
+
+  /** The role's display name. The `role` above is an id — "company_admin",
+   *  "approver" — and showing it raw is how a screen comes to say
+   *  "company_admin" at somebody. */
+  role_name?: string; // super_admin, company_admin, user
   machine_role?: string; // allow_sudo, non_sudo
   groups?: string[];
   email_verified: boolean;
@@ -81,6 +95,16 @@ export interface ValidationError {
 }
 
 export const authAPI = {
+  /** The signed-in user, as the SERVER sees them right now.
+   *
+   *  The only source of the permission set: it is resolved server-side from
+   *  the person's role, so the browser never computes its own access and a
+   *  role edited by an administrator takes effect on the next page load
+   *  rather than the next sign-in. */
+  async getMe(token: string): Promise<User> {
+    return apiRequest<User>('/users/me', { token });
+  },
+
   async login(data: LoginRequest): Promise<LoginOTPResponse | TenantSelectionResponse | AuthResponse> {
     const errors = validateLoginInput(data);
     if (errors.length > 0) {

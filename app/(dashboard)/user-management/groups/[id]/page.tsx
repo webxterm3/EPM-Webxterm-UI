@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Breadcrumb } from '@/components/ui/page-breadcrumb';
 import { Button } from '@/components/ui/button';
@@ -118,7 +120,9 @@ export default function GroupDetailsPage() {
   const [adding, setAdding] = useState(false);
 
   // Check if user is admin
-  const isAdmin = user?.role === 'super_admin' || user?.role === 'company_admin';
+  const can = useCan();
+  // Adding and removing members is managing a group.
+  const isAdmin = can(F.groups, 'manager');
 
   if (!isAdmin) {
     return (

@@ -9,6 +9,8 @@ import {
 
 import { Breadcrumb } from '@/components/ui/page-breadcrumb';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { useCan, usePermissions } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/contexts/AuthContext';
@@ -52,7 +54,36 @@ const ACTION_STYLES: Record<string, string> = {
  *  elevate across the fleet — and, for now, what that would do if it were
  *  turned on. */
 export default function PoliciesPage() {
-  // useSearchParams needs a Suspense boundary to stay statically renderable.
+  const can = useCan();
+  const { ready } = usePermissions();
+  const canApps = can(F.appPolicies);
+  const canPrivs = can(F.privPolicies);
+
+  // useSearchParams needs a Suspense boundary to stay statically renderable;
+  // the tabs live in PoliciesPageInner below.
+  //
+  // Refused here as well as hidden in the sidebar: a nav item is a
+  // convenience, and this page was reachable by anybody who knew the path.
+  //
+  // After the hooks, never before them — React matches hooks by call order,
+  // so an early return would make this component run a different number of
+  // them for different people.
+  if (ready && !canApps && !canPrivs) {
+    return (
+      <div className="space-y-6">
+        <Breadcrumb items={[{ label: 'Policies' }]} />
+        <Card>
+          <CardContent className="py-8 text-center">
+            <p className="font-medium">Policies are not part of your role.</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              An administrator can grant you access to application or privilege policies.
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <Suspense fallback={null}>
       <PoliciesPageInner />
@@ -61,6 +92,9 @@ export default function PoliciesPage() {
 }
 
 function PoliciesPageInner() {
+  const can = useCan();
+  const canApps = can(F.appPolicies);
+  const canPrivs = can(F.privPolicies);
   const { token } = useAuth();
   const { toast } = useToast();
   const params = useSearchParams();
@@ -260,20 +294,29 @@ function PoliciesPageInner() {
         </p>
       </div>
 
-      <Tabs defaultValue="applications">
+      <Tabs defaultValue={canApps ? 'applications' : 'privileges'}>
         <TabsList className="mb-6">
-          <TabsTrigger value="applications" className="gap-2">
-            <ShieldCheck className="h-4 w-4" />
-            Applications
-          </TabsTrigger>
-          <TabsTrigger value="privileges" className="gap-2">
-            <ShieldAlert className="h-4 w-4" />
-            Privileges
-          </TabsTrigger>
-          <TabsTrigger value="activity" className="gap-2">
-            <History className="h-4 w-4" />
-            Activity
-          </TabsTrigger>
+          {/* Each tab is its own feature. This page had NO role gating at all
+              — the sidebar hid the link and the URL worked for anybody who
+              typed it. */}
+          {canApps && (
+            <TabsTrigger value="applications" className="gap-2">
+              <ShieldCheck className="h-4 w-4" />
+              Applications
+            </TabsTrigger>
+          )}
+          {canPrivs && (
+            <TabsTrigger value="privileges" className="gap-2">
+              <ShieldAlert className="h-4 w-4" />
+              Privileges
+            </TabsTrigger>
+          )}
+          {canApps && (
+            <TabsTrigger value="activity" className="gap-2">
+              <History className="h-4 w-4" />
+              Activity
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="applications" className="space-y-6">

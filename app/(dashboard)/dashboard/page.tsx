@@ -21,6 +21,8 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { ViewerNotice } from '@/components/ViewerNotice';
 import { dashboardApi, DashboardStats, RecentMachine, RecentActivity } from '@/lib/dashboard-api';
 import { accountsAPI } from '@/lib/accounts-api';
@@ -48,8 +50,6 @@ import { cn } from '@/lib/utils';
  * bottom of the page where something true could have been.
  */
 
-type Role = 'super_admin' | 'company_admin' | 'user' | 'viewer' | string;
-
 /** What an administrator's dashboard needs that an ordinary user's does not. */
 interface AdminView {
   /** Accounts across the fleet that hold local administrator rights. */
@@ -67,8 +67,13 @@ interface AdminView {
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const role: Role = user?.role ?? '';
-  const isAdmin = role === 'super_admin' || role === 'company_admin';
+  const can = useCan();
+
+  // Which dashboard somebody gets, by what they can actually see rather than
+  // by what their role is called. An "Approver" holding the approval queue
+  // gets the administrator's view of it, which is the view that has the queue
+  // on it.
+  const isAdmin = can(F.accounts) && (can(F.approveRequests) || can(F.appPolicies));
 
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [recentMachines, setRecentMachines] = useState<RecentMachine[]>([]);

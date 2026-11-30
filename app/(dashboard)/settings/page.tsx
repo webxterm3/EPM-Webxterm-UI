@@ -36,6 +36,8 @@ import {
 } from 'lucide-react';
 import FleetConfiguration from '@/components/FleetConfiguration';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { useBranding } from '@/contexts/BrandingContext';
 import { brandingAPI } from '@/lib/branding-api';
 import { settingsAPI, S3Config, LogShippingConfig } from '@/lib/settings-api';
@@ -319,11 +321,39 @@ const THEME_COLOR_HSL: Record<string, string> = {
 };
 
 // ── Main page ─────────────────────────────────────────────────────────────────
+/** Reads a file into a data URI, for storing in the database.
+ *
+ *  The server decodes it, keeps the bytes, and hands back a URL on its own
+ *  origin. Nothing is uploaded anywhere. */
+function fileToDataUri(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result;
+      if (typeof result === 'string') resolve(result);
+      else reject(new Error('The file could not be read.'));
+    };
+    reader.onerror = () => reject(new Error('The file could not be read.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+
 export default function SettingsPage() {
   const { user, token } = useAuth();
   const { toast } = useToast();
-  const isAdmin      = user?.role === 'super_admin' || user?.role === 'company_admin';
-  const isSuperAdmin = user?.role === 'super_admin';
+  const can = useCan();
+
+  // One per tab, named for what the tab IS rather than for who used to be
+  // allowed in it. A custom role with "Log management: viewer" now reaches
+  // that tab and nothing else, which a list of role names could not express.
+  const canLogManagement = can(F.logArchive);
+  const canDirectory     = can(F.directory);
+  const canBranding      = can(F.branding);
+  const canMFA           = can(F.mfa);
+  const canOIDC          = can(F.oidc);
+  const canFleetConfig   = can(F.fleetConfig);
+
 
   // ── Profile state ────────────────────────────────────────────
   const [profileData, setProfileData]         = useState<ProfileData | null>(null);
@@ -471,7 +501,7 @@ export default function SettingsPage() {
 
   // ── Load MFA/OTP + SMTP settings (super_admin only) ────────────
   const loadMFASettings = useCallback(async () => {
-    if (!token || !isSuperAdmin) return;
+    if (!token || !canBranding) return;
     setMfaLoading(true);
     try {
       const settings = await mfaSettingsAPI.get(token);
@@ -482,7 +512,7 @@ export default function SettingsPage() {
       setMfaLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, isSuperAdmin]);
+  }, [token, canBranding]);
 
   const hydrateMFAForm = (settings: MFASettings) => {
     setOtpEnabled(settings.otp_enabled);
@@ -501,7 +531,7 @@ export default function SettingsPage() {
 
   // ── Load Microsoft/GitHub OIDC settings (super_admin only) ─────
   const loadOIDCSettings = useCallback(async () => {
-    if (!token || !isSuperAdmin) return;
+    if (!token || !canMFA) return;
     setOidcLoading(true);
     try {
       const settings = await oidcSettingsAPI.get(token);
@@ -512,7 +542,7 @@ export default function SettingsPage() {
       setOidcLoading(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token, isSuperAdmin]);
+  }, [token, canMFA]);
 
   const hydrateOIDCForm = (settings: OIDCSettings) => {
     setMsEnabled(settings.microsoft_enabled);
@@ -544,7 +574,7 @@ export default function SettingsPage() {
 
   // ── Load Log Management tab ───────────────────────────────────
   const loadLogManagement = useCallback(async () => {
-    if (!token || !isAdmin) return;
+    if (!token || !canLogManagement) return;
     setRunsLoading(true);
     try {
       const [cfg, runs, s3cfg] = await Promise.all([
@@ -578,7 +608,7 @@ export default function SettingsPage() {
     } finally {
       setRunsLoading(false);
     }
-  }, [token, isAdmin]);
+  }, [token, canLogManagement]);
 
   // ── Profile handlers ─────────────────────────────────────────
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -870,9 +900,16 @@ export default function SettingsPage() {
     }
     setLogoUploading(true);
     try {
-      const { url } = await communityAPI.uploadImage(token, file);
-      setLogoUrl(url);
-      toast({ title: 'Logo uploaded', description: 'Click Save changes to apply it for everyone.' });
+      // Read here, store in the database on save.
+      //
+      // This used to POST the file to an upload endpoint that forwarded it
+      // to Cloudinary, which made the customer's own logo a publicly
+      // reachable URL on somebody else's service — and made the portal
+      // unusable in an air-gapped installation, where there is no route to
+      // it at all. The image now never leaves the deployment.
+      const dataUri = await fileToDataUri(file);
+      setLogoUrl(dataUri);
+      toast({ title: 'Logo ready', description: 'Click Save changes to apply it for everyone.' });
     } catch (err) {
       toast({ title: 'Upload failed', description: err instanceof Error ? err.message : 'Error', variant: 'destructive' });
     } finally {
@@ -894,10 +931,12 @@ export default function SettingsPage() {
     }
     setFaviconUploading(true);
     try {
+      // Converted to PNG first, as before: a .ico is a container of several
+      // sizes and not every browser will render one from an <img>.
       const pngFile = await icoFileToPngFile(file);
-      const { url } = await communityAPI.uploadImage(token, pngFile);
-      setFaviconUrl(url);
-      toast({ title: 'Favicon uploaded', description: 'Click Save changes to apply it for everyone.' });
+      const dataUri = await fileToDataUri(pngFile);
+      setFaviconUrl(dataUri);
+      toast({ title: 'Favicon ready', description: 'Click Save changes to apply it for everyone.' });
     } catch (err) {
       toast({ title: 'Upload failed', description: err instanceof Error ? err.message : 'Error', variant: 'destructive' });
     } finally {
@@ -1102,27 +1141,27 @@ export default function SettingsPage() {
           <TabsTrigger value="profile" className="gap-2">
             <User className="w-4 h-4" />General
           </TabsTrigger>
-          {isAdmin && (
+          {canLogManagement && (
             <TabsTrigger value="log-management" className="gap-2">
               <Archive className="w-4 h-4" />Log Management
             </TabsTrigger>
           )}
-          {isAdmin && (
+          {canDirectory && (
             <TabsTrigger value="directory" className="gap-2">
               <Users className="w-4 h-4" />Directory
             </TabsTrigger>
           )}
-          {isSuperAdmin && (
+          {canBranding && (
             <TabsTrigger value="theme-config" className="gap-2">
               <Palette className="w-4 h-4" />Theme
             </TabsTrigger>
           )}
-          {isSuperAdmin && (
+          {canBranding && (
             <TabsTrigger value="terminal-settings" className="gap-2">
               <Clock className="w-4 h-4" />Terminal
             </TabsTrigger>
           )}
-          {isSuperAdmin && (
+          {canMFA && (
             <TabsTrigger value="mfa-settings" className="gap-2">
               <Shield className="w-4 h-4" />MFA
             </TabsTrigger>
@@ -1131,7 +1170,7 @@ export default function SettingsPage() {
               one control here updates every agent in the estate at once, and
               the other decides what happens on machines that have not been
               enrolled yet. */}
-          {isSuperAdmin && (
+          {canFleetConfig && (
             <TabsTrigger value="configuration" className="gap-2">
               <SlidersHorizontal className="w-4 h-4" />Configuration
             </TabsTrigger>
@@ -1413,7 +1452,7 @@ export default function SettingsPage() {
         {/* ══════════════════════════════════════════════════════════
             Log Management Tab  (company_admin + super_admin)
         ══════════════════════════════════════════════════════════ */}
-        {isAdmin && (
+        {canLogManagement && (
           <TabsContent value="log-management" className="space-y-6">
 
             {/* ── S3 Session Recording ──────────────────────────────── */}
@@ -1512,8 +1551,9 @@ export default function SettingsPage() {
               )}
             </Card>
 
-            {/* ── Log Retention Period (super_admin only) ───────────── */}
-            {isSuperAdmin && (
+            {/* Retention decides how long anything is kept at all, so it is
+                admin on log management rather than manager. */}
+            {can(F.logArchive, 'admin') && (
               <Card className="glass-card">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -1775,7 +1815,7 @@ export default function SettingsPage() {
                           <th className="pb-2 pr-4 font-medium">Archived</th>
                           <th className="pb-2 pr-4 font-medium">Deleted</th>
                           <th className="pb-2 pr-4 font-medium">Size</th>
-                          {isSuperAdmin && <th className="pb-2 font-medium">Actions</th>}
+                          {can(F.logArchive, 'manager') && <th className="pb-2 font-medium">Actions</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/30">
@@ -1788,7 +1828,7 @@ export default function SettingsPage() {
                             <td className="py-3 pr-4">{run.logs_archived.toLocaleString()}</td>
                             <td className="py-3 pr-4">{run.logs_deleted.toLocaleString()}</td>
                             <td className="py-3 pr-4 text-muted-foreground">{formatBytes(run.bytes_archived)}</td>
-                            {isSuperAdmin && (
+                            {can(F.logArchive, 'manager') && (
                               <td className="py-3">
                                 {run.status === 'success' && run.archive_key && (
                                   <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={() => handleRestore(run)}>
@@ -2014,7 +2054,7 @@ export default function SettingsPage() {
             organisation-wide settings because it governs who exists here at
             all, which everything else depends on.
         ══════════════════════════════════════════════════════════ */}
-        {isAdmin && (
+        {canDirectory && (
           <TabsContent value="directory" className="space-y-6">
             <EntraSyncSettings token={token} />
           </TabsContent>
@@ -2023,7 +2063,7 @@ export default function SettingsPage() {
         {/* ══════════════════════════════════════════════════════════
             Theme Configuration Tab  (super_admin only)
         ══════════════════════════════════════════════════════════ */}
-        {isSuperAdmin && (
+        {canBranding && (
           <TabsContent value="theme-config" className="space-y-6">
             {/* Logo */}
             <Card className="glass-card">
@@ -2203,7 +2243,7 @@ export default function SettingsPage() {
         {/* ══════════════════════════════════════════════════════════
             Terminal Settings Tab  (super_admin only)
         ══════════════════════════════════════════════════════════ */}
-        {isSuperAdmin && (
+        {canBranding && (
           <TabsContent value="terminal-settings" className="space-y-6">
             <Card className="glass-card">
               <CardHeader>
@@ -2254,7 +2294,7 @@ export default function SettingsPage() {
             the other decides what happens on machines that have not been
             enrolled yet. Both reach further than anything else in Settings.
         ══════════════════════════════════════════════════════════ */}
-        {isSuperAdmin && (
+        {canFleetConfig && (
           <TabsContent value="configuration" className="space-y-6">
             <FleetConfiguration />
           </TabsContent>
@@ -2263,7 +2303,7 @@ export default function SettingsPage() {
         {/* ══════════════════════════════════════════════════════════
             MFA Settings Tab  (super_admin only)
         ══════════════════════════════════════════════════════════ */}
-        {isSuperAdmin && (
+        {canMFA && (
           <TabsContent value="mfa-settings" className="space-y-6">
             <Card className="glass-card">
               <CardHeader>

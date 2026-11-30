@@ -16,7 +16,8 @@ import {
   FlaskConical,
 } from 'lucide-react';
 import { useLicense } from '@/contexts/LicenseContext';
-import { useAuth } from '@/contexts/AuthContext';
+import { usePermissions } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { LicenseStatus } from '@/lib/license-api';
 import { Breadcrumb } from '@/components/ui/page-breadcrumb';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -107,7 +108,7 @@ function devValue(license: LicenseStatus, whenDev: string): string {
 }
 
 export default function LicensePage() {
-  const { user } = useAuth();
+  const { can, ready } = usePermissions();
   const { license, loading, refresh } = useLicense();
   const [error] = useState<string | null>(null);
   const [lastChecked, setLastChecked] = useState<Date | null>(null);
@@ -125,7 +126,7 @@ export default function LicensePage() {
   //
   // Returned after the hooks above so the hook order never changes between
   // renders, which is what breaks when a guard is put at the very top.
-  if (user && user.role !== 'super_admin') {
+  if (ready && !can(F.license)) {
     return (
       <div className="space-y-6">
         <Breadcrumb items={[{ label: 'License' }]} />
@@ -133,7 +134,7 @@ export default function LicensePage() {
           <CardContent className="flex items-start gap-3 py-6">
             <ShieldOff className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
             <div className="space-y-1">
-              <p className="font-medium">This page is for super administrators.</p>
+              <p className="font-medium">This page is not part of your role.</p>
               <p className="text-sm text-muted-foreground">
                 It shows the organisation&apos;s plan, seats and expiry date. If you need to know
                 whether the service is about to lock, the banner at the top of the screen says so.

@@ -3,6 +3,8 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Search, RefreshCw, ChevronDown, User, Clock, Monitor, Globe, AlertCircle, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, ClipboardCheck } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { auditAPI, AuditLog, TenantOption } from '@/lib/audit-api';
 import { Breadcrumb } from '@/components/ui/page-breadcrumb';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -90,7 +92,11 @@ export default function AuditLogsPage() {
 
 function PortalActionsLog() {
   const { user, token } = useAuth();
-  const isSuperAdmin = user?.role === 'super_admin';
+  const can = useCan();
+
+  // Reading another organisation's trail is the Organisations feature, not a
+  // role name: whoever administers organisations is who may look across them.
+  const canSeeAllTenants = can(F.organizations);
 
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(true);
@@ -134,18 +140,18 @@ function PortalActionsLog() {
 
   // Load tenants for super admin
   useEffect(() => {
-    if (!isSuperAdmin || !token) return;
+    if (!canSeeAllTenants || !token) return;
     setTenantsLoading(true);
     auditAPI.getTenants(token)
       .then(res => setTenants(res.tenants ?? []))
       .catch(() => {})
       .finally(() => setTenantsLoading(false));
-  }, [isSuperAdmin, token]);
+  }, [canSeeAllTenants, token]);
 
   // Fetch when page, pageSize, or selectedTenant changes
   useEffect(() => {
-    fetchLogs(page, pageSize, isSuperAdmin ? selectedTenant || undefined : undefined);
-  }, [fetchLogs, page, pageSize, isSuperAdmin, selectedTenant]);
+    fetchLogs(page, pageSize, canSeeAllTenants ? selectedTenant || undefined : undefined);
+  }, [fetchLogs, page, pageSize, canSeeAllTenants, selectedTenant]);
 
   const handleTenantChange = (tenantId: string) => {
     setSelectedTenant(tenantId);
@@ -195,7 +201,7 @@ function PortalActionsLog() {
       <TabHeader
         description={
           'Sign-ins, user management and other portal activity' +
-          (isSuperAdmin ? ' across all tenants.' : ` in ${user?.tenant_name}.`)
+          (canSeeAllTenants ? ' across all tenants.' : ` in ${user?.tenant_name}.`)
         }
         action={
           // The same Button the other tabs use, so the control is the same
@@ -203,7 +209,7 @@ function PortalActionsLog() {
           <Button
             variant="outline"
             className="gap-2"
-            onClick={() => fetchLogs(page, pageSize, isSuperAdmin ? selectedTenant || undefined : undefined)}
+            onClick={() => fetchLogs(page, pageSize, canSeeAllTenants ? selectedTenant || undefined : undefined)}
           >
             <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} />
             Refresh
@@ -214,7 +220,7 @@ function PortalActionsLog() {
       {/* Controls */}
       <div className="flex flex-col sm:flex-row gap-3">
         {/* Tenant picker — super admin only */}
-        {isSuperAdmin && (
+        {canSeeAllTenants && (
           <div className="relative">
             <button
               onClick={() => setTenantDropdownOpen(o => !o)}
@@ -335,7 +341,7 @@ function PortalActionsLog() {
                 <tr className="border-b border-border bg-muted/40">
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground whitespace-nowrap">Time</th>
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground whitespace-nowrap">User</th>
-                  {isSuperAdmin && (
+                  {canSeeAllTenants && (
                     <th className="text-left px-4 py-3 font-medium text-muted-foreground whitespace-nowrap">Tenant</th>
                   )}
                   <th className="text-left px-4 py-3 font-medium text-muted-foreground whitespace-nowrap">Action</th>
@@ -361,7 +367,7 @@ function PortalActionsLog() {
                         <span className="font-medium">{log.username || '—'}</span>
                       </div>
                     </td>
-                    {isSuperAdmin && (
+                    {canSeeAllTenants && (
                       <td className="px-4 py-3 whitespace-nowrap text-xs text-muted-foreground">
                         {log.tenant_id}
                       </td>

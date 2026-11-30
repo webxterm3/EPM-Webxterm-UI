@@ -62,6 +62,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const isAuthenticated = !!user && !!token;
 
+  // Re-read the signed-in user from the server whenever there is a token.
+  //
+  // Two reasons, and both matter:
+  //
+  //   - The permission set is resolved by the SERVER and arrives on
+  //     /api/users/me. Login does not carry it, and the copy in localStorage
+  //     is whatever was true when it was written. Computing permissions in
+  //     the browser, or trusting a stored copy, would be the browser deciding
+  //     its own access.
+  //
+  //   - A role edited by an administrator takes effect on the next page load
+  //     rather than the next sign-in. The gateway already refuses within
+  //     seconds; without this the interface would go on offering controls for
+  //     minutes or hours that every click came back 403 from.
+  //
+  // Failures are ignored on purpose: an expired token is handled by the API
+  // client's own refresh, and a server that cannot be reached must not sign
+  // somebody out of a page they are reading.
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+
+    authAPI
+      .getMe(token)
+      .then((fresh) => {
+        if (!cancelled) setUser(fresh);
+      })
+      .catch(() => {
+        /* keep whatever is already known */
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
 

@@ -28,6 +28,8 @@ import {
   KeyRound,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F, type Level } from '@/lib/permissions';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
@@ -64,7 +66,16 @@ interface NavItem {
   title: string;
   href: string;
   icon: React.ElementType;
-  roles?: string[];
+  /** The feature this section belongs to. An item with none is shown to
+   *  everybody; an item with one is shown to whoever holds at least `level`
+   *  of it — "viewer" unless stated.
+   *
+   *  This replaced a list of role names. A list of names cannot express a
+   *  role somebody invents: an "Approver" with viewer on machines would have
+   *  matched nothing in `roles: ['super_admin', 'company_admin']` and lost
+   *  the whole sidebar. */
+  feature?: string | string[];
+  level?: Level;
   target?: string;
 }
 
@@ -83,32 +94,37 @@ interface NavSection {
 //
 // Order matters: ACCESS is who and what, PLATFORM is the fleet and the rules
 // applied to it, OPERATIONS is what happened afterwards.
+// The Settings page is a row of tabs, each gated on its own feature. The nav
+// link shows for anybody who holds any of them.
+const SETTINGS_FEATURES = [F.branding, F.mfa, F.oidc, F.logArchive, F.directory, F.fleetConfig];
+
 const navSections: NavSection[] = [
   {
     label: 'Access',
     items: [
+      // Everybody has a dashboard; what is on it depends on what they hold.
       { title: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
-      { title: 'Organisation', href: '/user-management', icon: Users, roles: ['super_admin', 'company_admin'] },
+      { title: 'Organisation', href: '/user-management', icon: Users, feature: F.users },
     ],
   },
   {
     label: 'Platform',
     items: [
-      { title: 'Machines', href: '/machines', icon: Monitor },
-      { title: 'Applications', href: '/applications', icon: Boxes, roles: ['super_admin', 'company_admin'] },
-      { title: 'Policies', href: '/policies', icon: ShieldCheck, roles: ['super_admin', 'company_admin'] },
+      { title: 'Machines', href: '/machines', icon: Monitor, feature: F.machines },
+      { title: 'Applications', href: '/applications', icon: Boxes, feature: F.applications },
+      { title: 'Policies', href: '/policies', icon: ShieldCheck, feature: F.appPolicies },
       // Not role-gated: anybody may ASK for access to a machine, and the tab
       // they land on is their own requests. The approval queue and the policy
       // inside are gated by the page itself.
-      { title: 'JIT Request', href: '/remote-access', icon: MonitorSmartphone },
-      { title: 'Packages', href: '/packages', icon: Package },
+      { title: 'JIT Request', href: '/remote-access', icon: MonitorSmartphone, feature: F.myRequests },
+      { title: 'Packages', href: '/packages', icon: Package, feature: F.packages },
     ],
   },
   {
     label: 'Operations',
     items: [
-      { title: 'Audit & Reporting', href: '/audit-logs', icon: ClipboardList, roles: ['super_admin', 'company_admin'] },
-      { title: 'Metrics', href: '/metrics', icon: BarChart2, roles: ['super_admin'] },
+      { title: 'Audit & Reporting', href: '/audit-logs', icon: ClipboardList, feature: F.audit },
+      { title: 'Metrics', href: '/metrics', icon: BarChart2, feature: F.metrics },
       // Super admin only. The page shows the organisation's entitlement:
       // which plan, how many seats, when it expires. That is commercial
       // information about the customer, and it is not an ordinary user's to
@@ -116,8 +132,11 @@ const navSections: NavSection[] = [
       //
       // Hiding the link is not the whole of it: /license can still be typed,
       // so the page refuses by itself as well.
-      { title: 'License', href: '/license', icon: KeyRound, roles: ['super_admin'] },
-      { title: 'Settings', href: '/settings', icon: SlidersHorizontal, roles: ['super_admin', 'company_admin'] },
+      { title: 'License', href: '/license', icon: KeyRound, feature: F.license },
+      // Settings is a page of tabs, each gated on its own feature. The link
+      // shows for anybody who holds any of them, or it would hide a tab
+      // somebody is entitled to behind a nav item they cannot see.
+      { title: 'Settings', href: '/settings', icon: SlidersHorizontal, feature: SETTINGS_FEATURES },
     ],
   },
 ];
@@ -142,6 +161,7 @@ const themeColors = [
 export function AppSidebar() {
   const pathname = usePathname();
   const { user, logout, availableTenants, switchTenant } = useAuth();
+  const can = useCan();
   const { mode, themeColor, setMode, setThemeColor } = useTheme();
   const [switchingTenant, setSwitchingTenant] = useState<string | null>(null);
   const { toast } = useToast();
@@ -149,11 +169,17 @@ export function AppSidebar() {
   // A section whose every entry is hidden by role is dropped entirely — a
   // heading with nothing under it reads as a loading failure.
   const visibleSections = useMemo(() => {
-    const allowed = (item: NavItem) => !item.roles || (user ? item.roles.includes(user.role) : false);
+    const allowed = (item: NavItem) => {
+      if (!item.feature) return true;
+      // A list of features means "any of these": Settings is several tabs,
+      // and hiding the link would hide a tab somebody is entitled to.
+      const features = Array.isArray(item.feature) ? item.feature : [item.feature];
+      return features.some((f) => can(f, item.level ?? 'viewer'));
+    };
     return navSections
       .map((section) => ({ ...section, items: section.items.filter(allowed) }))
       .filter((section) => section.items.length > 0);
-  }, [user]);
+  }, [can]);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + '/');
 

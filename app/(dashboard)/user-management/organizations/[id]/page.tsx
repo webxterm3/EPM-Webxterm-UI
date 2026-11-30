@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Breadcrumb } from '@/components/ui/page-breadcrumb';
 import { Button } from '@/components/ui/button';
@@ -72,7 +74,8 @@ export default function OrganizationDetailsPage() {
   const [machinesPage, setMachinesPage] = useState(1);
 
   // Check if user is super admin
-  const isSuperAdmin = user?.role === 'super_admin';
+  const can = useCan();
+  const isSuperAdmin = can(F.organizations);
 
   if (!isSuperAdmin) {
     return (

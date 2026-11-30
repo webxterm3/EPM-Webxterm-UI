@@ -3,7 +3,8 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, ShieldOff, X } from 'lucide-react';
 import { useLicense } from '@/contexts/LicenseContext';
-import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
 
@@ -16,7 +17,7 @@ const DISMISS_KEY = 'epm-license-banner-dismissed';
 // Dismissed state is stored per-day in localStorage so it re-shows daily.
 export function LicenseExpiryBanner() {
   const { license } = useLicense();
-  const { user } = useAuth();
+  const can = useCan();
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
@@ -56,7 +57,7 @@ export function LicenseExpiryBanner() {
     : 'bg-yellow-500/10 border-yellow-500/30 text-yellow-700 dark:text-yellow-300';
 
   const Icon = isLocked ? ShieldOff : AlertTriangle;
-  const isSuperAdmin = user?.role === 'super_admin';
+  const isSuperAdmin = can(F.license);
 
   const message = isLocked
     ? 'Your WebXterm EPM license has expired and the grace period is exhausted. API access is blocked. Contact your administrator immediately.'

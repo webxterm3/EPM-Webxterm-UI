@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { rolesAPI } from '@/lib/roles-api';
+import { can, F } from '@/lib/permissions';
 import { Loader2, ShieldCheck, Trash2, UserPlus, X } from 'lucide-react';
 
 import { Badge } from '@/components/ui/badge';
@@ -229,17 +231,43 @@ function AddAdminPanel({
     };
   }, [token, tenantId, toast]);
 
+
+  // Which roles can work the approval queue, from the catalogue the server
+  // sends. Loaded once; an empty catalogue means nobody is offered, which is
+  // the safe direction — an approver who cannot see the queue is worse than
+  // a list that is briefly short.
+  const [approverRoles, setApproverRoles] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (!token) return;
+    rolesAPI
+      .catalogue(token)
+      .then((data) => {
+        const able = new Set<string>();
+        for (const role of data.roles ?? []) {
+          if (can(role.permissions, F.approveRequests, 'manager')) able.add(role.id);
+        }
+        setApproverRoles(able);
+      })
+      .catch(() => setApproverRoles(new Set()));
+  }, [token]);
+
+  const canApprove = (roleID: string) => approverRoles.has(roleID);
+
   const candidates = useMemo(() => {
     const q = search.trim().toLowerCase();
     return users
       .filter(u => !existing.includes(u.id))
-      // Only people who can administer anything.
+      // Only people whose ROLE can work the approval queue.
       //
-      // Approving an access request is an administrative act, and offering
-      // somebody who cannot sign in to the admin side would create an
-      // approver who never sees the queue — a request routed to a person for
-      // whom the page does not exist.
-      .filter(u => u.role === 'company_admin' || u.role === 'super_admin')
+      // Offering somebody who cannot reach it would create an approver who
+      // never sees the queue — a request routed to a person for whom the page
+      // does not exist.
+      //
+      // Resolved from the role catalogue rather than from the role's NAME.
+      // The name test excluded every custom role, so an "Approver" built for
+      // exactly this job was the one person who could not be made one.
+      .filter(u => canApprove(u.role))
       .filter(u => u.enabled !== false)
       .filter(u =>
         q === '' ||

@@ -6,6 +6,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@/contexts/ThemeContext";
 import { AuthProvider } from "@/contexts/AuthContext";
+import { PermissionsProvider } from "@/contexts/PermissionsContext";
 import { BrandingProvider } from "@/contexts/BrandingContext";
 import "./globals.css";
 
@@ -26,11 +27,16 @@ export default function RootLayout({
           <BrandingProvider>
             <ThemeProvider>
               <AuthProvider>
-                <TooltipProvider>
-                  <Toaster />
-                  <Sonner />
-                  {children}
-                </TooltipProvider>
+                {/* Inside AuthProvider: it reads the permission set off the
+                    signed-in user rather than computing one from the role
+                    string, so it has nothing to say until there is a user. */}
+                <PermissionsProvider>
+                  <TooltipProvider>
+                    <Toaster />
+                    <Sonner />
+                    {children}
+                  </TooltipProvider>
+                </PermissionsProvider>
               </AuthProvider>
             </ThemeProvider>
           </BrandingProvider>

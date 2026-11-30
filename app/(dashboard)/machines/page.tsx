@@ -51,6 +51,8 @@ import { Card } from '@/components/ui/card';
 // } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { machinesAPI, Machine } from '@/lib/machines-api';
 // import { accessRequestsAPI, AccessRequest, formatDuration } from '@/lib/access-requests-api';
 import { useToast } from '@/hooks/use-toast';
@@ -69,7 +71,9 @@ import { useToast } from '@/hooks/use-toast';
 export default function Machines() {
   const router = useRouter();
   const { token, user } = useAuth();
-  const canAddMachine = user?.role === 'company_admin' || user?.role === 'super_admin';
+  const can = useCan();
+  // Enrolling a machine is creating one: admin, not manager.
+  const canAddMachine = can(F.machines, 'admin');
   const { toast } = useToast();
   const [machines, setMachines] = useState<Machine[]>([]);
   const [loading, setLoading] = useState(true);
