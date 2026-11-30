@@ -29,6 +29,56 @@ export interface Machine {
   allowed_users: string[];
   deploy_application?: boolean;
   agent_stats?: AgentStats | null;
+  /** What the machine IS, as its agent read it. Absent on a machine that has
+   *  never reported — which is not the same as a machine with no details,
+   *  and the page says so rather than drawing empty rows. */
+  device_info?: DeviceInfo | null;
+}
+
+/** One machine's hardware and operating system.
+ *
+ *  Every field is optional, and a missing one means the machine did not
+ *  answer that question. Nothing here is defaulted: a zero disk size or an
+ *  unticked encryption box would be a measurement nobody made. */
+export interface DeviceInfo {
+  serial_number?: string;
+  uuid?: string;
+  hostname?: string;
+
+  os_name?: string;
+  os_version?: string;
+  os_build?: string;
+  os_edition?: string;
+
+  manufacturer?: string;
+  model?: string;
+  model_name?: string;
+  processor?: string;
+  architecture?: string;
+  cpu_cores?: number;
+
+  /** Bytes. Formatted where it is shown, not where it was measured: a string
+   *  formatted on the endpoint cannot be sorted or re-expressed. */
+  memory_bytes?: number;
+  disk_total_bytes?: number;
+  disk_free_bytes?: number;
+
+  wifi_mac?: string;
+  ethernet_mac?: string;
+  ipv4?: string;
+
+  /** Three-state on purpose. Undefined is "nobody could look" — reading
+   *  BitLocker needs administrator rights, and a half-decrypted FileVault
+   *  disk is neither on nor off. Drawing undefined as "Not encrypted" would
+   *  be a claim nobody made. */
+  disk_encrypted?: boolean;
+  secure_boot?: boolean;
+  battery_pct?: number;
+
+  /** When the ENDPOINT measured this, and when the server received it. The
+   *  gap is however long the machine was offline. */
+  collected_at?: string;
+  reported_at?: string;
 }
 
 export interface AgentStats {

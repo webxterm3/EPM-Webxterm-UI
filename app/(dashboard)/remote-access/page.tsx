@@ -5,6 +5,8 @@ import { ClipboardCheck, Inbox } from 'lucide-react';
 import { Breadcrumb } from '@/components/ui/page-breadcrumb';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import ApproveRequests from '@/components/ApproveRequests';
 import MyAccessRequests from '@/components/MyAccessRequests';
 
@@ -20,7 +22,11 @@ import MyAccessRequests from '@/components/MyAccessRequests';
  *  either a request to make or a queue to work through. */
 export default function RemoteAccessPage() {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'super_admin' || user?.role === 'company_admin';
+  const can = useCan();
+
+  // The approval queue is its own feature, which is the whole point of the
+  // Approver role: viewer everywhere, manager here, and this tab appears.
+  const isAdmin = can(F.approveRequests);
 
   return (
     <div className="space-y-6">

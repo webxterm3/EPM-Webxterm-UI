@@ -1,7 +1,9 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { useRouter } from 'next/navigation';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -58,6 +60,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { RolesPanel } from '@/components/RolesPanel';
+import { rolesAPI as roleCatalogueAPI, RoleSummary } from '@/lib/roles-api';
 import {
   organizationsAPI,
   groupsAPI,
@@ -76,20 +80,20 @@ export default function UserManagementPage() {
   const router = useRouter();
 
   // Check user role
-  const isSuperAdmin = user?.role === 'super_admin';
-  const isAdmin = user?.role === 'super_admin' || user?.role === 'company_admin';
+  const can = useCan();
+  // Named for what the tab IS. "Organisations" is its own feature, so
+  // whoever administers organisations sees that tab — not whoever happens to
+  // be called super_admin.
+  const isSuperAdmin = can(F.organizations);
+  const isAdmin = can(F.users) || can(F.groups) || can(F.roles);
 
-  // Redirect if not admin
-  if (!isAdmin) {
-    return (
-      <div className="flex items-center justify-center h-screen">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold text-red-500 mb-2">Access Denied</h1>
-          <p className="text-muted-foreground">You don't have permission to access this page.</p>
-        </div>
-      </div>
-    );
-  }
+  // Every role this organisation has, for the two role pickers.
+  //
+  // Loaded rather than hardcoded, because a custom role that cannot be
+  // assigned to anybody is a role builder that does nothing. Super Admin is
+  // filtered out for an administrator for the reason the server also refuses
+  // it: nobody hands out more than they hold.
+  const [assignableRoles, setAssignableRoles] = useState<RoleSummary[]>([]);
 
   const PAGE_SIZE = 10;
 
@@ -147,9 +151,6 @@ export default function UserManagementPage() {
   const [assigningRole, setAssigningRole] = useState(false);
 
   // Roles State
-  const [portalRoles, setPortalRoles] = useState<RoleDefinition[]>([]);
-  const [machineRoles, setMachineRoles] = useState<RoleDefinition[]>([]);
-  const [rolesLoading, setRolesLoading] = useState(false);
 
   // Fetch Organizations
   const fetchOrganizations = async (page = 1) => {
@@ -241,24 +242,6 @@ export default function UserManagementPage() {
   };
 
   // Fetch Roles
-  const fetchRoles = async () => {
-    if (!token) return;
-    setRolesLoading(true);
-    try {
-      const portalData = await rolesAPI.listPortalRoles(token);
-      const machineData = await rolesAPI.listMachineRoles(token);
-      setPortalRoles(portalData.roles || []);
-      setMachineRoles(machineData.roles || []);
-    } catch (error: any) {
-      toast({
-        title: 'Error',
-        description: error.message || 'Failed to load roles',
-        variant: 'destructive',
-      });
-    } finally {
-      setRolesLoading(false);
-    }
-  };
 
   // Load data on mount
   useEffect(() => {
@@ -289,11 +272,32 @@ export default function UserManagementPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, token, userSearch]);
 
+  const loadAssignableRoles = useCallback(() => {
+    if (!token) return;
+    roleCatalogueAPI
+      .catalogue(token)
+      .then((data) => {
+        const roles = data.roles ?? [];
+        setAssignableRoles(
+          isSuperAdmin ? roles : roles.filter((r) => r.id !== 'super_admin'),
+        );
+      })
+      // Silent: the pickers simply have nothing in them, which the dialog
+      // shows plainly. A toast here would fire on every visit to a page whose
+      // main job has nothing to do with roles.
+      .catch(() => setAssignableRoles([]));
+  }, [token, isSuperAdmin]);
+
+  // Reloaded when the tab changes, not only once on mount.
+  //
+  // Creating a role and then going to assign it is the ordinary order of
+  // doing this, and the list was fetched once — so the role somebody had
+  // just made was the one role missing from the picker, and the only way
+  // back was to reload the page. The Roles tab also calls this directly on
+  // save, so the list is right even without changing tab.
   useEffect(() => {
-    if (activeTab === 'roles') {
-      fetchRoles();
-    }
-  }, [activeTab, token]);
+    loadAssignableRoles();
+  }, [loadAssignableRoles, activeTab]);
 
   // Create Organization
   const handleCreateOrganization = async () => {
@@ -506,6 +510,27 @@ export default function UserManagementPage() {
   // No client-side filtering: the server returned exactly the matches for the
   // current search, across the whole tenant rather than the current page.
   const filteredUsers = users;
+
+  // Refused after the hooks, never before them.
+  //
+  // This used to be an early return placed above the first useState, so a
+  // non-admin rendered a different NUMBER of hooks from an admin. React
+  // matches hooks by call order, so the mismatch is undefined behaviour — it
+  // survives only because the component unmounts immediately, and would break
+  // the first time anything made this re-render with the role changing
+  // underneath it, such as switching tenant.
+  if (!isAdmin) {
+    return (
+      <div className="flex h-screen items-center justify-center">
+        <div className="text-center">
+          <h1 className="mb-2 text-2xl font-bold text-destructive">Access Denied</h1>
+          <p className="text-muted-foreground">
+            You don&apos;t have permission to access this page.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="animate-fade-in">
@@ -951,93 +976,10 @@ export default function UserManagementPage() {
 
         {/* Roles Tab */}
         <TabsContent value="roles">
-          <div className="grid gap-6 md:grid-cols-2">
-            {/* Portal Roles */}
-            <Card className="glass-card">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Shield className="w-5 h-5 text-primary" />
-                  Portal Roles
-                </CardTitle>
-                <CardDescription>
-                  Roles that control access to the web portal
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {rolesLoading ? (
-                  <div className="flex justify-center items-center py-8">
-                    <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {portalRoles.map((role) => (
-                      <div key={role.id} className="p-4 rounded-lg border border-border bg-card">
-                        <div className="flex items-center justify-between mb-2">
-                          <h3 className="font-semibold">{role.display_name}</h3>
-                          <Badge variant={role.name === 'super_admin' ? 'default' : 'secondary'}>
-                            {role.name}
-                          </Badge>
-                        </div>
-                        <p className="text-sm text-muted-foreground mb-3">
-                          {role.description}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {role.permissions.map((perm, idx) => (
-                            <Badge key={idx} variant="outline" className="text-xs">
-                              {perm}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Machine Roles */}
-            <Card className="glass-card">
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
-                  <Server className="w-5 h-5 text-primary" />
-                  Machine Roles
-                </CardTitle>
-                <CardDescription>
-                  Roles that control access level on machines
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {rolesLoading ? (
-                  <div className="flex justify-center items-center py-8">
-                    <Loader2 className="w-6 h-6 animate-spin text-primary" />
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    {machineRoles.map((role) => (
-                      <div key={role.id} className="p-4 rounded-lg border border-border bg-card">
-                        <div className="flex items-center justify-between mb-2">
-                          <h3 className="font-semibold">{role.display_name}</h3>
-                          <Badge variant={role.name === 'allow_sudo' ? 'default' : 'outline'}>
-                            {role.name}
-                          </Badge>
-                        </div>
-                        <p className="text-sm text-muted-foreground mb-3">
-                          {role.description}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {role.permissions.map((perm, idx) => (
-                            <Badge key={idx} variant="outline" className="text-xs">
-                              {perm}
-                            </Badge>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
+          {/* The role builder. It replaces two read-only cards that listed
+              the four roles and a hardcoded string of permission names —
+              a description of a permission model nobody could change. */}
+          <RolesPanel onRolesChanged={loadAssignableRoles} />
         </TabsContent>
       </Tabs>
 
@@ -1238,9 +1180,11 @@ export default function UserManagementPage() {
                     <SelectValue placeholder="Select portal role" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="user">User</SelectItem>
-                    <SelectItem value="company_admin">Company Admin</SelectItem>
-                    {isSuperAdmin && <SelectItem value="super_admin">Super Admin</SelectItem>}
+                    {assignableRoles.map((role) => (
+                      <SelectItem key={role.id} value={role.id}>
+                        {role.name}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -1279,9 +1223,11 @@ export default function UserManagementPage() {
                   <SelectValue placeholder="Select portal role" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="super_admin">Super Admin</SelectItem>
-                  <SelectItem value="company_admin">Company Admin</SelectItem>
-                  <SelectItem value="user">User</SelectItem>
+                  {assignableRoles.map((role) => (
+                    <SelectItem key={role.id} value={role.id}>
+                      {role.name}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>

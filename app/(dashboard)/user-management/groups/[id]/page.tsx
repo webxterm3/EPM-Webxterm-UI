@@ -3,6 +3,8 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Breadcrumb } from '@/components/ui/page-breadcrumb';
 import { Button } from '@/components/ui/button';
@@ -56,6 +58,22 @@ import { machinesAPI, type Machine } from '@/lib/machines-api';
 
 const ITEMS_PER_PAGE = 10;
 
+/** How a portal role is written where a person reads it. */
+function roleLabel(role: string): string {
+  switch (role) {
+    case 'viewer':
+      return 'Viewer';
+    case 'user':
+      return 'User';
+    case 'company_admin':
+      return 'Administrator';
+    case 'super_admin':
+      return 'Super Administrator';
+    default:
+      return role || 'none';
+  }
+}
+
 export default function GroupDetailsPage() {
   const params = useParams();
   const router = useRouter();
@@ -85,11 +103,26 @@ export default function GroupDetailsPage() {
   const [addMemberDialog, setAddMemberDialog] = useState(false);
   const [addMachineDialog, setAddMachineDialog] = useState(false);
   const [selectedUser, setSelectedUser] = useState('');
+
+  // What portal role the person should end up with.
+  //
+  // "keep" is the default, and deliberately so. A portal role belongs to the
+  // ACCOUNT, not to this group: somebody who is a User on three other groups'
+  // machines would be demoted everywhere by a choice made here, and nothing
+  // on this page would say that had happened. Adding somebody to a group
+  // changes nothing about their role unless an administrator says to.
+  const [memberRole, setMemberRole] = useState<'keep' | 'viewer' | 'user'>('keep');
+
+  // The record behind the picked id, so the dialog can say what the person's
+  // role is now rather than only what it could become.
+  const selectedUserRecord = availableUsers.find((u: any) => u.id === selectedUser);
   const [selectedMachine, setSelectedMachine] = useState('');
   const [adding, setAdding] = useState(false);
 
   // Check if user is admin
-  const isAdmin = user?.role === 'super_admin' || user?.role === 'company_admin';
+  const can = useCan();
+  // Adding and removing members is managing a group.
+  const isAdmin = can(F.groups, 'manager');
 
   if (!isAdmin) {
     return (
@@ -188,15 +221,51 @@ export default function GroupDetailsPage() {
   const handleAddMember = async () => {
     if (!token || !selectedUser) return;
 
+    const chosen = availableUsers.find((u: any) => u.id === selectedUser);
+
     setAdding(true);
     try {
       await groupsAPI.addMembers(token, groupId, [selectedUser]);
+
+      // The role is changed only when it was asked for AND it would actually
+      // differ. Sending it regardless would write an audit entry saying a role
+      // was assigned on every single add, which buries the ones that mattered.
+      const wantsRole = memberRole !== 'keep' && chosen && chosen.role !== memberRole;
+      if (wantsRole) {
+        try {
+          await usersAPI.assignRoles(token, selectedUser, {
+            portal_role: memberRole,
+            // Sent back unchanged. The endpoint writes whatever it is given,
+            // so leaving it out does not mean "leave it alone" — it means
+            // "set it to empty", and the person would quietly lose their
+            // machine role as a side effect of being added to a group.
+            machine_role: chosen.machine_role,
+          });
+        } catch (roleError: any) {
+          // The member WAS added. Saying "failed" here would send somebody
+          // looking for a membership that is already there.
+          toast({
+            title: 'Added to the group, but the role was not changed',
+            description: roleError.message || 'The role could not be assigned.',
+            variant: 'destructive',
+          });
+          setAddMemberDialog(false);
+          setSelectedUser('');
+          setMemberRole('keep');
+          fetchGroupDetails();
+          return;
+        }
+      }
+
       toast({
         title: 'Success',
-        description: 'User added to group successfully',
+        description: wantsRole
+          ? `User added to the group as ${memberRole === 'viewer' ? 'a Viewer' : 'a User'}.`
+          : 'User added to group successfully',
       });
       setAddMemberDialog(false);
       setSelectedUser('');
+      setMemberRole('keep');
       fetchGroupDetails();
     } catch (error: any) {
       toast({
@@ -638,7 +707,23 @@ export default function GroupDetailsPage() {
       </Card>
 
       {/* Add Member Dialog */}
-      <Dialog open={addMemberDialog} onOpenChange={setAddMemberDialog}>
+      {/* Reset on every close, not just on a successful add.
+          Without this, cancelling with "Viewer" chosen leaves it chosen: the
+          dialog opened an hour later for a different person comes up already
+          set to demote them, and the only thing that would say so is a line
+          of small print the administrator has seen before and stopped
+          reading. Same shape of bug as a time picker defaulting to a time
+          that has passed. */}
+      <Dialog
+        open={addMemberDialog}
+        onOpenChange={(open) => {
+          setAddMemberDialog(open);
+          if (!open) {
+            setSelectedUser('');
+            setMemberRole('keep');
+          }
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add Member to Group</DialogTitle>
@@ -646,30 +731,77 @@ export default function GroupDetailsPage() {
               Select a user to add to this group. They will get access to all machines in the group.
             </DialogDescription>
           </DialogHeader>
-          <div className="py-4">
-            <Label>Select User</Label>
-            <Select value={selectedUser} onValueChange={setSelectedUser}>
-              <SelectTrigger>
-                <SelectValue placeholder="Select a user" />
-              </SelectTrigger>
-              <SelectContent>
-                {availableUsers.length === 0 ? (
-                  <div className="p-2 text-sm text-muted-foreground">
-                    Everybody who is not an administrator is already a member.
-                    Administrators are added on the Admins tab.
-                  </div>
-                ) : (
-                  availableUsers.map((user: any) => (
-                    <SelectItem key={user.id} value={user.id}>
-                      {user.username} ({user.email})
+          <div className="space-y-4 py-4">
+            <div>
+              <Label>Select User</Label>
+              <Select value={selectedUser} onValueChange={setSelectedUser}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select a user" />
+                </SelectTrigger>
+                <SelectContent>
+                  {availableUsers.length === 0 ? (
+                    <div className="p-2 text-sm text-muted-foreground">
+                      Everybody who is not an administrator is already a member.
+                      Administrators are added on the Admins tab.
+                    </div>
+                  ) : (
+                    availableUsers.map((user: any) => (
+                      <SelectItem key={user.id} value={user.id}>
+                        {user.username} ({user.email})
+                      </SelectItem>
+                    ))
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+
+            {/* Offered here because it is the question an administrator is
+                actually answering: this person is joining, what should they
+                be able to do? Defaulting to "keep" because the answer is
+                often "nothing changes" and that must not need a decision. */}
+            {selectedUserRecord && (
+              <div>
+                <Label>Portal role</Label>
+                <Select value={memberRole} onValueChange={(v) => setMemberRole(v as typeof memberRole)}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="keep">
+                      Leave unchanged ({roleLabel(selectedUserRecord.role)})
                     </SelectItem>
-                  ))
+                    <SelectItem value="viewer">Viewer — can see, cannot change anything</SelectItem>
+                    <SelectItem value="user">User — can use the machines they have access to</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                {/* The sentence that stops this being a trap.
+                    A portal role belongs to the account, so a choice made on
+                    one group's page follows the person onto every other
+                    group's machines. Said only when the choice would actually
+                    change something, so it reads as a consequence rather than
+                    as boilerplate. */}
+                {memberRole !== 'keep' && selectedUserRecord.role !== memberRole && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    This changes {selectedUserRecord.username}&apos;s role everywhere, not just in
+                    this group
+                    {memberRole === 'viewer' && selectedUserRecord.role === 'user'
+                      ? ' — they will no longer be able to open a terminal or a remote session on any machine.'
+                      : '.'}
+                  </p>
                 )}
-              </SelectContent>
-            </Select>
+              </div>
+            )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setAddMemberDialog(false)}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setAddMemberDialog(false);
+                setSelectedUser('');
+                setMemberRole('keep');
+              }}
+            >
               Cancel
             </Button>
             <Button onClick={handleAddMember} disabled={!selectedUser || adding}>

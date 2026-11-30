@@ -89,6 +89,18 @@ function query(params: Record<string, string | number | boolean | undefined>): s
   return s ? `?${s}` : '';
 }
 
+/** What asking the whole fleet to re-scan produced.
+ *
+ *  failed is nullable because a Go nil slice marshals to null, which is
+ *  exactly what arrives when nothing failed — the ordinary case. Read it with
+ *  listOf() rather than directly. */
+export interface ScanFleetResult {
+  requested: number;
+  offline: number;
+  failed: string[] | null;
+  total: number;
+}
+
 export const applicationsAPI = {
   /** Software installed on one machine. */
   forMachine: async (
@@ -127,8 +139,8 @@ export const applicationsAPI = {
    */
   requestFleetScan: async (
     token: string,
-  ): Promise<{ requested: number; offline: number; failed: string[]; total: number }> =>
-    apiRequest<{ requested: number; offline: number; failed: string[]; total: number }>(
+  ): Promise<ScanFleetResult> =>
+    apiRequest<ScanFleetResult>(
       '/applications/scan',
       { token, method: 'POST' },
     ),

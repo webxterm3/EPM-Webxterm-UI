@@ -46,6 +46,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { accountsAPI, LocalAccount, NewAccount, AccountActionRequest } from '@/lib/accounts-api';
+import { useCanEdit } from '@/hooks/use-can-edit';
 
 interface Props {
   token: string | null;
@@ -63,6 +64,7 @@ interface Props {
  *  Kept out of the machine details page because that file is already ~2,700
  *  lines; it loads lazily when its tab is opened. */
 export default function MachineAccounts({ token, agentId }: Props) {
+  const canEdit = useCanEdit();
   const [accounts, setAccounts] = useState<LocalAccount[]>([]);
   const [admins, setAdmins] = useState(0);
   const [demotable, setDemotable] = useState(0);
@@ -231,21 +233,29 @@ export default function MachineAccounts({ token, agentId }: Props) {
             </Label>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={scanNow}
-            disabled={scanning || !agentId}
-            className="gap-2"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', scanning && 'animate-spin')} />
-            {scanning ? 'Scanning…' : 'Scan now'}
-          </Button>
+          {/* Both of these reach the endpoint: one asks it to re-scan, the
+              other creates a local account on it. A Viewer gets neither, and
+              the filters above stay — reading the list is the point of the
+              role. */}
+          {canEdit && (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={scanNow}
+                disabled={scanning || !agentId}
+                className="gap-2"
+              >
+                <RefreshCw className={cn('h-3.5 w-3.5', scanning && 'animate-spin')} />
+                {scanning ? 'Scanning…' : 'Scan now'}
+              </Button>
 
-          <Button size="sm" onClick={() => setAdding(true)} disabled={!agentId} className="gap-2">
-            <UserPlus className="h-3.5 w-3.5" />
-            Add account
-          </Button>
+              <Button size="sm" onClick={() => setAdding(true)} disabled={!agentId} className="gap-2">
+                <UserPlus className="h-3.5 w-3.5" />
+                Add account
+              </Button>
+            </>
+          )}
         </div>
       </div>
 
@@ -683,6 +693,8 @@ function AccountActions({
   onAct: (request: AccountActionRequest) => void;
   onPickTime: () => void;
 }) {
+  const canEdit = useCanEdit();
+
   // A row for an account that no longer exists is history, not something to
   // act on.
   if (!account.present) return null;
@@ -696,7 +708,10 @@ function AccountActions({
   const canRemoveRights = canChangeRights && account.demotable;
   const canGrantRights = canChangeRights && !account.is_admin;
 
-  const nothingToOffer = !canRemoveRights && !canGrantRights && !canChangeRights;
+  // A Viewer is the same situation as an account with no applicable actions:
+  // there is nothing here for them to press. Treated identically so there is
+  // one way a row ends up without a menu rather than two.
+  const nothingToOffer = !canEdit || (!canRemoveRights && !canGrantRights && !canChangeRights);
   if (nothingToOffer) return null;
 
   return (

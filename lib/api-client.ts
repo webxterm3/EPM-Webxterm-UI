@@ -118,3 +118,14 @@ export async function apiRequest<T>(
     throw new APIError(0, 'Network error. Please check your connection.');
   }
 }
+
+/** Reads a list field that may arrive as null.
+ *
+ *  One place rather than a `?? []` at each use, so a field added later cannot
+ *  be the one that was missed.
+ *
+ *  This is the actual guard. With strictNullChecks off the types above cannot
+ *  be, so every read of one of those fields goes through here. */
+export function listOf(value: string[] | null | undefined): string[] {
+  return value ?? [];
+}

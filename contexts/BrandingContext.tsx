@@ -1,7 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useCallback } from 'react';
-import { brandingAPI, BrandingConfig, DEFAULT_BRANDING } from '@/lib/branding-api';
+import { brandingAPI, resolveBrandingImage, BrandingConfig, DEFAULT_BRANDING } from '@/lib/branding-api';
 
 interface BrandingContextType {
   branding: BrandingConfig;
@@ -73,7 +73,16 @@ export function BrandingProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       const cfg = await brandingAPI.getBranding();
-      const merged = { ...DEFAULT_BRANDING, ...cfg };
+      // Resolved here, once, rather than at each of the places that render a
+      // logo. The server returns a path on its own origin and the portal is
+      // served from a different one, so an unresolved path 404s silently —
+      // and there are half a dozen render sites to forget.
+      const merged = {
+        ...DEFAULT_BRANDING,
+        ...cfg,
+        logo_url: resolveBrandingImage(cfg.logo_url),
+        favicon_url: resolveBrandingImage(cfg.favicon_url),
+      };
       setBrandingState(merged);
       writeCache(merged);
     } catch {

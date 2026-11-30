@@ -27,6 +27,7 @@ import {
   InstalledApp,
   InventoryCoverage,
 } from '@/lib/applications-api';
+import { listOf } from '@/lib/api-client';
 
 const PAGE_SIZE = 25;
 
@@ -102,7 +103,7 @@ export default function ApplicationsPage() {
 
       const parts = [`${res.requested} machine${res.requested === 1 ? '' : 's'} scanning`];
       if (res.offline > 0) parts.push(`${res.offline} offline`);
-      if (res.failed.length > 0) parts.push(`${res.failed.length} unreachable`);
+      if (listOf(res.failed).length > 0) parts.push(`${listOf(res.failed).length} unreachable`);
 
       toast({
         title: 'Fleet scan requested',

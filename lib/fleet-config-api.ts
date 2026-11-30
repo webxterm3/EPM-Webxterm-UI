@@ -1,4 +1,4 @@
-import { apiRequest } from './api-client';
+import { apiRequest, listOf } from './api-client';
 
 /** The local account every newly enrolled machine gets.
  *
@@ -42,11 +42,23 @@ export interface FleetUpgradeResult {
   requested: number;
   offline: number;
   revoked: number;
-  /** Machines the command could not be delivered to. */
-  failed: string[];
+  /** Machines the command could not be delivered to.
+   *
+   *  Typed nullable because it IS: a Go nil slice marshals to null, and a
+   *  backend older than this type sends null whenever nothing failed. Reading
+   *  .length on that took down the whole Settings page the first time a fleet
+   *  upgrade went perfectly. Declaring it string[] did not make it one.
+   *
+   *  The annotation does not enforce anything here — this project builds with
+   *  strictNullChecks off, so the compiler accepts .length on it either way.
+   *  It is here to tell the next reader what actually arrives. What protects
+   *  the page is listOf() at the point of use, and the backend now sending []
+   *  rather than null. */
+  failed: string[] | null;
   /** Machines whose platform has no published package. Not a failure —
-   *  nothing is broken, there is simply nothing to send. */
-  no_package: string[];
+   *  nothing is broken, there is simply nothing to send. Nullable for the
+   *  same reason as failed. */
+  no_package: string[] | null;
   total: number;
   message: string;
 }
@@ -75,7 +87,8 @@ export interface DefaultUserSweep {
    *  hook that handles a brand-new enrolment. */
   offline: number;
   revoked: number;
-  failed: string[];
+  /** Nullable: see FleetUpgradeResult.failed. */
+  failed: string[] | null;
   total: number;
 }
 
@@ -117,3 +130,5 @@ export const fleetConfigAPI = {
       method: 'POST',
     }),
 };
+
+export { listOf };

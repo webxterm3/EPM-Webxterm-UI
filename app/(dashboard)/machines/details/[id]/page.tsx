@@ -57,6 +57,8 @@ import {
   Play,
   Maximize2,
   ShieldAlert,
+  Laptop,
+  Hash,
   Package,
   Clock,
   HardDrive as HardDriveIcon,
@@ -102,6 +104,11 @@ import EnforcementActivity from '@/components/EnforcementActivity';
 import { copyToClipboard } from '@/lib/clipboard';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
+import { useCanEdit } from '@/hooks/use-can-edit';
+import { useCan } from '@/contexts/PermissionsContext';
+import { F } from '@/lib/permissions';
+import { ViewerNotice } from '@/components/ViewerNotice';
+import { DeviceDetails } from '@/components/DeviceDetails';
 import { useBranding } from '@/contexts/BrandingContext';
 import { machinesAPI, Machine, LogEntry, Session, SessionRecording, AccessEvent } from '@/lib/machines-api';
 import { settingsAPI } from '@/lib/settings-api';
@@ -231,6 +238,8 @@ export default function MachineDetails() {
   const params = useParams();
   const machineId = params.id as string;
   const { token, user } = useAuth();
+  const canEdit = useCanEdit();
+  const canUpdateAgent = useCan()(F.agentUpdate, 'manager');
   const { branding } = useBranding();
   const { toast } = useToast();
   const { theme } = useTheme();
@@ -1078,7 +1087,10 @@ export default function MachineDetails() {
                 Remote Control (view only)
               </DropdownMenuItem>
             )}
-            {(user?.id === machine.owner_id || user?.role === 'company_admin' || user?.role === 'super_admin') && (
+            {/* The owner keeps it, and so does anybody whose role manages agent
+                updates — which is how a custom role can be given this without
+                being made an administrator. */}
+            {(user?.id === machine.owner_id || canUpdateAgent) && (
               <DropdownMenuItem onClick={handleOpenUpdate}>
                 <RefreshCw className="w-4 h-4 mr-2" />
                 Update Agent
@@ -1141,14 +1153,26 @@ export default function MachineDetails() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <div className="mb-4">
+          <ViewerNotice what="this machine" />
+        </div>
+
         <TabsList className="mb-6">
           <TabsTrigger value="overview" className="gap-2">
             <Monitor className="w-4 h-4" />
             Overview
           </TabsTrigger>
           {/* Windows and macOS get the same thing: the user's live desktop.
-              Terminal is for machines with no desktop to take over. */}
-          {isDesktopOS(machine.os) ? (
+              Terminal is for machines with no desktop to take over.
+
+              Both are hidden from a Viewer, and this is the one place where
+              hiding matters most: a terminal and a session takeover are the
+              two most consequential things in this product, and they are
+              reached with a GET because that is how a WebSocket opens. The
+              gateway refuses them regardless — see readonly.go — but a tab
+              that opens onto a connection error is a worse answer than no
+              tab. */}
+          {!canEdit ? null : isDesktopOS(machine.os) ? (
             <TabsTrigger value="remote-control" className="gap-2">
               <MonitorSmartphone className="w-4 h-4" />
               Remote Control
@@ -1194,6 +1218,12 @@ export default function MachineDetails() {
               <span className="ml-1 w-2 h-2 rounded-full bg-red-500 animate-pulse" />
             )}
           </TabsTrigger>
+          {/* Reference material rather than something to act on, so it sits
+              after the tabs that do things. */}
+          <TabsTrigger value="device-details" className="gap-2">
+            <Laptop className="w-4 h-4" />
+            Device details
+          </TabsTrigger>
         </TabsList>
 
         {/* Overview Tab */}
@@ -1234,6 +1264,28 @@ export default function MachineDetails() {
                     <p className="font-semibold text-sm mt-0.5 truncate" title={machine.os}>{machine.os}</p>
                   </div>
                 </div>
+
+                {/* Serial number — the one field somebody reads out loud on a
+                    support call, and the one a warranty or an asset register
+                    is keyed on. Shown here rather than only on Device details
+                    because that is the reason the page gets opened. Absent
+                    until the machine has reported once. */}
+                {machine.device_info?.serial_number && (
+                  <div className="stat-card flex items-center gap-3">
+                    <div className="flex items-center justify-center w-10 h-10 rounded-xl bg-primary/10 text-primary shrink-0">
+                      <Hash className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs text-muted-foreground font-medium">Serial Number</p>
+                      <p
+                        className="font-semibold text-sm mt-0.5 truncate font-mono"
+                        title={machine.device_info.serial_number}
+                      >
+                        {machine.device_info.serial_number}
+                      </p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Agent Version */}
                 <div className="stat-card flex items-center gap-3">
@@ -2293,6 +2345,10 @@ export default function MachineDetails() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="device-details" className="space-y-6">
+          <DeviceDetails info={machine.device_info} />
         </TabsContent>
       </Tabs>
 

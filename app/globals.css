@@ -295,6 +295,17 @@
     animation: slideUp 0.4s ease-out;
   }
 
+  /* The same entrance, but for a card that starts after a delay.
+   *
+   * animation-fill-mode: both is what makes a delay usable: without it the
+   * element is painted at its normal opacity until its turn comes, so a
+   * staggered row flashes fully visible, disappears, and animates in. Which
+   * looks like a bug, because it is one. */
+  .animate-enter {
+    opacity: 0;
+    animation: slideUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
   .animate-slide-in-left {
     animation: slideInLeft 0.3s ease-out;
   }
@@ -360,5 +371,29 @@
 
   .scrollbar-thin::-webkit-scrollbar-thumb:hover {
     background: hsl(var(--muted-foreground));
+  }
+}
+
+/* Movement is decoration here: every one of these animations is an entrance or
+ * a hover, and nothing on the page needs them to be understood. Somebody who
+ * has asked their system for less motion — because it makes them ill, not
+ * because they dislike it — gets the page without them. */
+@media (prefers-reduced-motion: reduce) {
+  .animate-enter,
+  .animate-fade-in,
+  .animate-slide-up,
+  .animate-slide-in-left,
+  .animate-pulse-glow {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .stat-card {
+    @apply transition-none;
+  }
+
+  .stat-card:hover {
+    transform: none;
   }
 }

@@ -60,3 +60,24 @@ export const brandingAPI = {
     });
   },
 };
+
+/** Makes a branding image URL usable from the browser.
+ *
+ *  The server stores logo and favicon images in the database and hands back a
+ *  path on ITS origin — "/api/branding/logo?v=<hash>". The portal is served
+ *  from a different origin, so a relative path would resolve against the
+ *  portal and 404: the image would simply never appear, with nothing to say
+ *  why.
+ *
+ *  An absolute URL is passed through untouched, so an installation that
+ *  genuinely wants an externally hosted logo still works.
+ */
+export function resolveBrandingImage(url?: string): string {
+  if (!url) return '';
+  if (/^(https?:|data:)/i.test(url)) return url;
+  if (!url.startsWith('/api/')) return url;
+
+  // NEXT_PUBLIC_API_URL already ends in /api, and so does the path.
+  const base = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api').replace(/\/api\/?$/, '');
+  return base + url;
+}
